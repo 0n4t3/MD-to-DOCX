@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Markdown to DOCX Converter</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #1f2430;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --border: #d8dce3;
+      --ok: #15803d;
+      --err: #b91c1c;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #14161b;
+        --card: #1e2129;
+        --text: #e7e9ee;
+        --muted: #9aa1ad;
+        --accent: #3b82f6;
+        --accent-hover: #60a5fa;
+        --border: #343945;
+        --ok: #4ade80;
+        --err: #f87171;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem;
+    }
+    main { width: 100%; max-width: 640px; }
+    h1 { font-size: 1.5rem; margin: 0 0 0.25rem; }
+    p.subtitle { color: var(--muted); margin: 0 0 1.5rem; font-size: 0.95rem; }
+
+    #dropzone {
+      background: var(--card);
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    #dropzone.dragover { border-color: var(--accent); }
+    #dropzone p { margin: 0.25rem 0; }
+    #dropzone .hint { color: var(--muted); font-size: 0.85rem; }
+    #file-input { display: none; }
+
+    .options {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 1rem 0;
+      font-size: 0.9rem;
+    }
+    .options select {
+      padding: 0.35rem 0.5rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+    }
+
+    ul#file-list { list-style: none; padding: 0; margin: 1rem 0; }
+    ul#file-list li {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.6rem 0.9rem;
+      margin-bottom: 0.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      font-size: 0.9rem;
+      overflow-wrap: anywhere;
+    }
+    .status { font-size: 0.8rem; white-space: nowrap; color: var(--muted); }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--err); }
+
+    button.convert {
+      width: 100%;
+      padding: 0.75rem;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button.convert:hover:not(:disabled) { background: var(--accent-hover); }
+    button.convert:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    #global-error {
+      color: var(--err);
+      font-size: 0.85rem;
+      margin-top: 0.75rem;
+      white-space: pre-wrap;
+    }
+    footer {
+      margin-top: auto;
+      padding-top: 2rem;
+      color: var(--muted);
+      font-size: 0.8rem;
+      text-align: center;
+    }
+    footer a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Markdown &rarr; DOCX</h1>
+    <p class="subtitle">Convert .md files to .docx locally in your browser</p>
+
+    <div id="dropzone" role="button" tabindex="0" aria-label="Choose or drop Markdown files">
+      <p><strong>Drop .md files here</strong></p>
+      <p class="hint">or click to browse &middot; multiple files supported</p>
+      <input type="file" id="file-input" accept=".md,.markdown,.txt,text/markdown" multiple />
+    </div>
+
+    <div class="options">
+      <label>
+        <input type="checkbox" id="keep-paragraphs" />
+        Use page breaks to prevent broken paragraphs
+      </label>
+    </div>
+
+    <div class="options">
+      <label>
+        <input type="checkbox" id="disable-math" />
+        Disable math rendering
+      </label>
+    </div>
+
+    <ul id="file-list"></ul>
+
+    <button class="convert" id="convert-btn" disabled>Convert &amp; Download</button>
+    <div id="global-error" hidden></div>
+  </main>
+
+  <footer>
+    Powered by <a href="https://www.npmjs.com/package/@mohtasham/md-to-docx" target="_blank" rel="noopener">@mohtasham/md-to-docx</a> | <a href="https://github.com/0n4t3/MD-to-DOCX/tree/main" target="_blank" rel="noopener">source code</a>
+  </footer>
+
+  <script type="module">
+    // The library (and its dependencies) is loaded as a browser ES module from
+    // the esm.sh CDN, so this page works as a fully static site with no build step.
+    import { convertMarkdownToDocx } from "https://esm.sh/@mohtasham/md-to-docx";
+    import JSZip from "https://esm.sh/jszip";
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("file-input");
+    const fileList = document.getElementById("file-list");
+    const convertBtn = document.getElementById("convert-btn");
+    const keepParagraphsCheckbox = document.getElementById("keep-paragraphs");
+    const disableMathCheckbox = document.getElementById("disable-math");
+    const globalError = document.getElementById("global-error");
+
+    /** @type {File[]} */
+    let selectedFiles = [];
+
+    // --- File selection -----------------------------------------------------
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+
+    fileInput.addEventListener("change", () => {
+      addFiles(fileInput.files);
+      fileInput.value = ""; // allow re-selecting the same file
+    });
+
+    ["dragenter", "dragover"].forEach((evt) =>
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.add("dragover");
+      })
+    );
+    ["dragleave", "drop"].forEach((evt) =>
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("dragover");
+      })
+    );
+    dropzone.addEventListener("drop", (e) => addFiles(e.dataTransfer.files));
+
+    function addFiles(fileListLike) {
+      const files = Array.from(fileListLike || []).filter((f) =>
+        /\.(md|markdown|txt)$/i.test(f.name)
+      );
+      if (files.length === 0) {
+        showError("Please choose Markdown files (.md, .markdown or .txt).");
+        return;
+      }
+      showError(null);
+      // De-duplicate by name + size
+      for (const file of files) {
+        if (!selectedFiles.some((f) => f.name === file.name && f.size === file.size)) {
+          selectedFiles.push(file);
+        }
+      }
+      renderFileList();
+    }
+
+    function renderFileList() {
+      fileList.innerHTML = "";
+      for (const [index, file] of selectedFiles.entries()) {
+        const li = document.createElement("li");
+
+        const name = document.createElement("span");
+        name.textContent = file.name;
+
+        const status = document.createElement("span");
+        status.className = "status";
+        status.dataset.index = String(index);
+        status.textContent = "ready";
+
+        const remove = document.createElement("button");
+        remove.textContent = "✕";
+        remove.title = "Remove";
+        remove.style.cssText =
+          "background:none;border:none;color:inherit;cursor:pointer;font-size:0.9rem;";
+        remove.addEventListener("click", () => {
+          selectedFiles.splice(index, 1);
+          renderFileList();
+        });
+
+        li.append(name, status, remove);
+        fileList.appendChild(li);
+      }
+      convertBtn.disabled = selectedFiles.length === 0;
+    }
+
+    function setStatus(index, text, kind) {
+      const el = fileList.querySelector(`.status[data-index="${index}"]`);
+      if (el) {
+        el.textContent = text;
+        el.className = "status" + (kind ? " " + kind : "");
+      }
+    }
+
+    function showError(message) {
+      globalError.hidden = !message;
+      globalError.textContent = message || "";
+    }
+
+    // --- Conversion ---------------------------------------------------------
+
+    convertBtn.addEventListener("click", async () => {
+      convertBtn.disabled = true;
+      showError(null);
+      const options = {};
+      if (disableMathCheckbox.checked) {
+        options.mathRendering = { enabled: false };
+      }
+
+      for (let i = 0; i < selectedFiles.length; i++) {
+        const file = selectedFiles[i];
+        try {
+          setStatus(i, "converting…");
+          const markdown = await file.text();
+          let blob = await convertMarkdownToDocx(markdown, options);
+          if (keepParagraphsCheckbox.checked) {
+            blob = await applyKeepLines(blob);
+          }
+          downloadBlob(blob, file.name.replace(/\.(md|markdown|txt)$/i, "") + ".docx");
+          setStatus(i, "done ✓", "ok");
+        } catch (err) {
+          console.error(err);
+          setStatus(i, "failed", "err");
+          showError(`Failed to convert "${file.name}": ${err?.message || err}`);
+        }
+      }
+
+      convertBtn.disabled = selectedFiles.length === 0;
+    });
+
+    // md-to-docx doesn't expose Word's pagination properties, so we post-process
+    // the generated file instead: a .docx is a zip, and adding <w:keepLines/> to a
+    // paragraph's properties tells Word to move the whole paragraph to the next
+    // page rather than splitting it. Everything still happens in the browser.
+    async function applyKeepLines(blob) {
+      const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+      const zip = await JSZip.loadAsync(blob);
+      const entry = zip.file("word/document.xml");
+      if (!entry) throw new Error("Unexpected .docx structure: word/document.xml not found");
+
+      const xml = await entry.async("string");
+      const doc = new DOMParser().parseFromString(xml, "application/xml");
+      if (doc.getElementsByTagName("parsererror").length > 0) {
+        throw new Error("Could not parse the generated document XML");
+      }
+
+      for (const p of doc.getElementsByTagNameNS(W_NS, "p")) {
+        let pPr =
+          p.firstElementChild && p.firstElementChild.localName === "pPr"
+            ? p.firstElementChild
+            : null;
+        if (!pPr) {
+          pPr = doc.createElementNS(W_NS, "w:pPr");
+          p.insertBefore(pPr, p.firstChild);
+        }
+        if (pPr.getElementsByTagNameNS(W_NS, "keepLines").length > 0) continue;
+
+        // The schema requires pPr children in order: pStyle, keepNext, keepLines, …
+        let ref = pPr.firstElementChild;
+        while (ref && (ref.localName === "pStyle" || ref.localName === "keepNext")) {
+          ref = ref.nextElementSibling;
+        }
+        pPr.insertBefore(doc.createElementNS(W_NS, "w:keepLines"), ref);
+      }
+
+      let out = new XMLSerializer().serializeToString(doc);
+      // XMLSerializer drops the XML declaration; restore it for Word's benefit.
+      if (!out.startsWith("<?xml")) {
+        const decl = xml.match(/^<\?xml[^?]*\?>/);
+        out = (decl ? decl[0] : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>') + out;
+      }
+
+      zip.file("word/document.xml", out);
+      return zip.generateAsync({
+        type: "blob",
+        mimeType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        compression: "DEFLATE",
+      });
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      // Delay revocation so the download has time to start
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    }
+  </script>
+</body>
+</html>
